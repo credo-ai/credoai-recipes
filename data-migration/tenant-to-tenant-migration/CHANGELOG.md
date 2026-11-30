@@ -2,6 +2,14 @@
 
 Versions follow [semantic versioning](https://semver.org). Each release lists what changed for someone running the kit.
 
+## 0.2.2 (2026-11-30)
+
+- Fixed: a trigger action that changes the risk classification of one entity type (for example, use cases only)
+  failed on the live run with `entity_type_id ... is not an entity type`, because entity type IDs differ between
+  tenants. The kit now maps the entity type by name. The dry run didn't show this failure. If you extracted triggers
+  with an earlier version, run `python migrate.py extract triggers` again, then `load triggers`: a re-run adds only
+  the actions that failed.
+
 ## 0.2.1 (2026-11-27)
 
 - The kit is now also available from the public [credoai-recipes](https://github.com/credo-ai/credoai-recipes)

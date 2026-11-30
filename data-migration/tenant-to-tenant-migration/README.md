@@ -463,6 +463,9 @@ already there and should be left alone.
   and re-extract to copy both.
 - **Triggers on an older questionnaire version** aren't copied; only those on the version the questionnaires extract
   took.
+- **Actions tied to an entity type**, such as a risk classification change for use cases only, are matched to the
+  target's entity type by name. A triggers extract from kit 0.2.1 or earlier lacks those names: run
+  `python migrate.py extract triggers` again before loading.
 - **Extract dependencies.** Run `extract all` first. The triggers extract uses the questionnaires extract, and
   `load all` stops before writing anything if any extract file is missing.
 

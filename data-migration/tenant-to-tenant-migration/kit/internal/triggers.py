@@ -10,6 +10,7 @@ import logging
 from pathlib import Path
 from urllib.parse import quote
 
+from kit import applies_to
 from kit.clients.base import APIError
 from kit.internal.questionnaires import read_sections, read_versions
 from kit.loading import LoadStopped, create_target, data_id
@@ -81,6 +82,25 @@ def _actions(internal, trigger_id):
     return actions
 
 
+def _name_entity_types(ctx, actions, type_names):
+    """Adds entity_type (its name, or None if the source doesn't list it) to each action tied to an entity type.
+    Entity type IDs differ between tenants and names don't, so the load finds the target's ID by name. type_names
+    caches the source's {ID: name} and is filled on first use."""
+    for action in actions:
+        type_id = action["data"].get("entity_type_id")
+        if type_id is None:
+            continue
+        if not type_names:
+            type_names.update(applies_to.entity_type_names(ctx.source_internal))
+        action["entity_type"] = type_names.get(type_id)
+        if action["entity_type"] is None:
+            extract_log.warning(
+                f"{ENTITY}: action {action['id']} is for entity type {type_id}, which the source doesn't list; "
+                f"the load will report it"
+            )
+    return actions
+
+
 def extract(ctx):
     if trigger_version(ctx.source_internal) == "v2":
         extract_log.error(
@@ -96,6 +116,7 @@ def extract(ctx):
         return 0
     copied = {q["key"]: q["version"] for q in load_extract(ctx.data_dir, "questionnaires")}
     items, archived, not_copied, older, newer = [], 0, 0, 0, []
+    type_names = {}
     for trigger in ctx.source.get_all("triggers"):
         if trigger.get("archived"):
             archived += 1
@@ -118,7 +139,7 @@ def extract(ctx):
                 "questionnaire_key": key,
                 "source_version": number,
                 "conditions": trigger.get("conditions"),
-                "actions": _actions(ctx.source_internal, trigger["id"]),
+                "actions": _name_entity_types(ctx, _actions(ctx.source_internal, trigger["id"]), type_names),
             }
         )
     if newer:
@@ -319,6 +340,23 @@ class _References:
         )
         return None, f"{label} {source_id} {where}; load {entity} first"
 
+    def _entity_type_id(self, action, source_id):
+        """(target entity type ID, None) by the name the extract recorded, else (None, problem)."""
+        if "entity_type" not in action:
+            return None, (
+                f"entity type {source_id} can't be mapped because the triggers extract predates entity type names. "
+                f"Run: python migrate.py extract triggers, then re-run"
+            )
+        name = action["entity_type"]
+        if name is None:
+            return None, f"entity type {source_id} isn't on the source's list of entity types"
+        ids = self._list(
+            "entity types", lambda: {n: i for i, n in applies_to.entity_type_names(self.ctx.target_internal).items()}
+        )
+        if name not in ids:
+            return None, f"entity type {name} isn't on the target"
+        return ids[name], None
+
     # Actions
 
     def _action_data(self, action, version):
@@ -348,6 +386,12 @@ class _References:
 
         if kind not in ACTION_TYPES:
             return data, [f"action {action['id']}: the kit doesn't know action type {kind!r}"]
+        if data.get("entity_type_id") is not None:
+            target_id, problem = self._entity_type_id(action, data["entity_type_id"])
+            if problem:
+                problems.append(f"{where}: {problem}")
+            else:
+                data["entity_type_id"] = target_id
         if kind == "add_question":
             problem = self._question(version, data.get("question_id"), data.get("section_id"), where)
             if problem:

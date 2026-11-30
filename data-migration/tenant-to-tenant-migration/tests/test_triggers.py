@@ -189,6 +189,39 @@ def test_extract_defaults_a_missing_show_alert_to_false(tmp_path):
     assert load_extract(tmp_path, "triggers")[0]["actions"][0]["show_alert"] is False
 
 
+def test_extract_names_the_entity_type_an_action_is_for(tmp_path):
+    # Entity type IDs differ between tenants, so the load needs the name to find the target's ID
+    ctx = extract_ctx(
+        tmp_path,
+        [trig("t1", "INTAKE1+1")],
+        {
+            "t1": [
+                action("a1", "change_risk_category", {"risk_category_level": 2, "entity_type_id": "et-uc"}),
+                action("a2", "change_risk_category", {"risk_category_level": 1, "entity_type_id": None}),
+            ]
+        },
+    )
+    ctx.source_internal.collections["entity_types"] = [{"id": "et-uc", "attributes": {"name": "use_case"}}]
+    triggers.extract(ctx)
+    typed, untyped = load_extract(tmp_path, "triggers")[0]["actions"]
+    assert typed["entity_type"] == "use_case"
+    assert typed["data"] == {"risk_category_level": 2, "entity_type_id": "et-uc"}
+    assert "entity_type" not in untyped
+
+
+def test_extract_warns_about_an_entity_type_the_source_does_not_list(tmp_path, caplog):
+    ctx = extract_ctx(
+        tmp_path,
+        [trig("t1", "INTAKE1+1")],
+        {"t1": [action("a1", "change_risk_category", {"risk_category_level": 2, "entity_type_id": "et-gone"})]},
+    )
+    ctx.source_internal.collections["entity_types"] = [{"id": "et-uc", "attributes": {"name": "use_case"}}]
+    with caplog.at_level(logging.WARNING, logger="kit.extract"):
+        triggers.extract(ctx)
+    assert load_extract(tmp_path, "triggers")[0]["actions"][0]["entity_type"] is None
+    assert any("et-gone" in r.getMessage() for r in caplog.records if r.levelno == logging.WARNING)
+
+
 @pytest.mark.parametrize("qvid", ["INTAKE1", "INTAKE1+", "INTAKE1+v1", "+1", None])
 def test_extract_raises_on_an_unexpected_questionnaire_version_id(tmp_path, qvid):
     ctx = extract_ctx(tmp_path, [trig("t1", qvid)], {"t1": []})
@@ -471,6 +504,10 @@ def refs_ctx(tmp_path, **kwargs):
             {"id": "PACK", "attributes": {"ownership_type": "custom", "archived": False}},
         ],
         "policy_pack_bases/PACK/versions": [{"id": "p1", "attributes": {"version": 1, "draft": False}}],
+        "entity_types": [
+            {"id": "et-tgt-uc", "attributes": {"name": "use_case"}},
+            {"id": "et-tgt-model", "attributes": {"name": "model"}},
+        ],
         "questionnaire_bases": [
             {"id": "INTK1", "attributes": {"custom": True, "archived": False}},
             {"id": "PUBQ", "attributes": {"custom": True, "archived": False}},
@@ -558,6 +595,21 @@ def test_resolve_trigger_remaps_every_action_type(tmp_path):
     }
 
 
+def test_resolve_trigger_maps_an_entity_type_to_the_target_id(tmp_path):
+    ctx = refs_ctx(tmp_path)
+    typed = {
+        **act(
+            "a1",
+            "change_risk_category",
+            {"risk_category_level": 2, "entity_type_id": "et-src", "risk_classification_id": "rc"},
+        ),
+        "entity_type": "use_case",
+    }
+    _payload, actions, problems = triggers._References(ctx).resolve_trigger(titem("t1", actions=[typed]))
+    assert problems == []
+    assert actions[0][1]["data"]["attributes"]["data"] == {"risk_category_level": 2, "entity_type_id": "et-tgt-uc"}
+
+
 @pytest.mark.parametrize(
     "action, reason",
     [
@@ -591,6 +643,24 @@ def test_resolve_trigger_remaps_every_action_type(tmp_path):
         (act("b10", "add_triggered_review_task", {"type": "user", "reviewer_id": "u-gone"}), "user u-gone"),
         (act("b11", "add_triggered_review_task", {"type": "team", "reviewer_id": "u-s"}), "team u-s"),
         (act("b12", "launch_rocket", {}), "the kit doesn't know action type 'launch_rocket'"),
+        (
+            {
+                **act("b13", "change_risk_category", {"risk_category_level": 2, "entity_type_id": "et-a"}),
+                "entity_type": "agent",
+            },
+            "entity type agent isn't on the target",
+        ),
+        (
+            {
+                **act("b14", "change_risk_category", {"risk_category_level": 2, "entity_type_id": "et-x"}),
+                "entity_type": None,
+            },
+            "entity type et-x isn't on the source",
+        ),
+        (
+            act("b15", "change_risk_category", {"risk_category_level": 2, "entity_type_id": "et-uc"}),
+            "Run: python migrate.py extract triggers",
+        ),
     ],
 )
 def test_resolve_trigger_reports_unresolvable_references(tmp_path, action, reason):
