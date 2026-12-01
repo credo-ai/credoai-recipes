@@ -102,10 +102,6 @@ def load(ctx):
 
     def check(item):
         """Raises MissingReference for anything the Integration API would reject with its generic error."""
-        if not item.get("source"):
-            raise MissingReference(
-                f"model {item['name']!r} has no source on the source tenant; set one there, then re-extract"
-            )
         for key in item["questionnaire_keys"]:
             if key not in versions:
                 versions[key] = published_version_id(ctx.target, key)
@@ -164,7 +160,8 @@ def load(ctx):
         to_create.append(item)
 
     # Pass 2: sources the models to be created need. Only those, since sources can't be deleted.
-    missing_sources = _ensure_sources(ctx, [i["source"] for i in to_create])
+    # A model with no source is created without one, as the backend allows
+    missing_sources = _ensure_sources(ctx, [i["source"] for i in to_create if i.get("source")])
 
     for item in to_create:
         name = item["name"]
@@ -177,7 +174,7 @@ def load(ctx):
         payload = {
             "name": name,
             "summary": item.get("summary"),
-            "source": item.get("source"),
+            "source": item.get("source") or None,
             "questionnaire_ids": [versions[k] for k in item["questionnaire_keys"]],
         }
         try:

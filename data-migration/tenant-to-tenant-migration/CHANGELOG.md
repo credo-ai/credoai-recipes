@@ -2,6 +2,24 @@
 
 Versions follow [semantic versioning](https://semver.org). Each release lists what changed for someone running the kit.
 
+## 0.2.3 (2026-12-01)
+
+- Use cases: the load now warns when one owner or stakeholder may be emailed 25 or more times, since Credo AI emails
+  the owner of each new use case and each stakeholder added. See Notification emails in the README.
+- Fixed: a custom model with no source on the source tenant failed with `has no source on the source tenant`,
+  although the platform allows a model without one. Such a model is now created without a source, and no source is
+  created for it.
+- Use cases: residual risk values are now copied. The target accepts a residual value only on a risk scenario with
+  a linked control, so the kit sets it after linking the scenario's controls, and a re-run sets any that still differ.
+  Before, the load listed every residual value that differed from inherent for you to set by hand; it now lists only
+  those on a scenario with no linked control.
+- Fixed: control evidence on use cases wasn't copied for most built-in controls, because a built-in control's evidence
+  requirements can have different IDs on each tenant. The kit now matches a requirement by its label, question,
+  description and evidence type when the IDs differ. Re-run `load use_cases` to add the evidence that was missed.
+- Fixed: control evidence on a custom policy pack control wasn't copied when the pack's controls have only generated
+  IDs, which the target assigns anew. The kit now finds the control in the same pack on the target by its
+  description and evidence requirements.
+
 ## 0.2.2 (2026-11-30)
 
 - Fixed: a trigger action that changes the risk classification of one entity type (for example, use cases only)

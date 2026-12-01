@@ -190,6 +190,27 @@ def _ok(resp):
     return resp is None or 200 <= resp.status_code < 300
 
 
+def _requirement_text(requirement):
+    label = requirement.get("label")
+    if isinstance(label, dict):
+        label = label.get("key")
+    return (
+        label,
+        (requirement.get("question") or "").strip(),
+        (requirement.get("description") or "").strip(),
+        requirement.get("evidence_type"),
+    )
+
+
+def _control_id(control):
+    return control.get("key") or control.get("id")
+
+
+def _control_text(control):
+    description = ((control.get("info") or {}).get("description") or "").strip()
+    return description, sorted(_requirement_text(r) for r in control.get("evidence_requirements") or [])
+
+
 def _names(values):
     return ", ".join(f["name"] for f in values)
 
@@ -199,6 +220,32 @@ def _who(who):
     if who.get("team_name"):
         return f"team {who['team_name']}"
     return f"user {who.get('email')}" if who.get("email") else "no one"
+
+
+EMAIL_WARN_AT = 25  # emails to one owner or stakeholder that make a run worth warning about
+
+
+def _email_notice(new_items):
+    """Warns when the use cases this run creates would email one owner or stakeholder EMAIL_WARN_AT times or more.
+    Credo AI emails the owner of each new use case and each stakeholder added to one (every member of a team), so a
+    large load can flood an inbox; the recipients' notification settings are the only way to stop it."""
+    counts = {}
+    for item in new_items:
+        people = [item.get("owner")] + [{k: v for k, v in s.items() if k != "role"} for s in item["stakeholders"]]
+        for who in people:
+            if who and (who.get("email") or who.get("team_name")):
+                counts[_who(who)] = counts.get(_who(who), 0) + 1
+    ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    if not ranked or ranked[0][1] < EMAIL_WARN_AT:
+        return
+    shown = ", ".join(f"{who} ({n})" for who, n in ranked[:5])
+    more = f", and {len(ranked) - 5} more" if len(ranked) > 5 else ""
+    load_log.warning(
+        f"{ENTITY}: Credo AI emails the owner of each new use case and each stakeholder added to one (for a team, "
+        f"every member, except the API key's user), so this run may send up to: {shown}{more}. Before a live run, "
+        f"ask them to turn these emails off or choose a digest in their notification settings on the target "
+        f"(see Notification emails in the README)"
+    )
 
 
 class _Parts:
@@ -475,7 +522,10 @@ class _Parts:
                         body["risk_type_ids"] = type_ids
             if existing:
                 rs_id, linked = existing["id"], set(existing.get("control_keys") or [])
+                current = {f: existing.get(f"residual_risk_{f}") for f in ("likelihood", "impact")}
             else:
+                # A new scenario starts with residual equal to inherent
+                current = {f: scenario.get(f"inherent_{f}") for f in ("likelihood", "impact")}
                 for field in ("likelihood", "impact"):
                     value = scenario.get(f"inherent_{field}")
                     if isinstance(value, int) and 1 <= value <= 5:  # null or 0 means not set
@@ -491,7 +541,6 @@ class _Parts:
                 )
                 if not ok:
                     continue
-                self._report_residual(item, scenario)
                 if resp is None:
                     rs_id, linked = f"dry:{n}", set()
                 else:
@@ -505,20 +554,12 @@ class _Parts:
                             f"{', '.join(scenario['control_keys'])} by hand",
                         )
                         continue
-            self.control_links(item, target_id, rs_id, scenario, linked)
-
-    def _report_residual(self, item, scenario):
-        for field in ("likelihood", "impact"):
-            inherent, residual = scenario.get(f"inherent_{field}"), scenario.get(f"residual_{field}")
-            if residual is not None and residual != inherent:
-                self.report(
-                    item,
-                    f"risk scenario {scenario['name']!r}: residual {field} {residual} differs from "
-                    f"inherent {inherent} on the source; the target derives residual values, so set it "
-                    f"by hand",
-                )
+            mitigated = self.control_links(item, target_id, rs_id, scenario, linked)
+            self.residual(item, target_id, rs_id, scenario, current, mitigated)
 
     def control_links(self, item, target_id, rs_id, scenario, linked):
+        """Links the scenario's controls. Returns whether at least one control is linked."""
+        mitigated = bool(linked)
         for key in scenario["control_keys"]:
             if key in linked:
                 continue
@@ -527,7 +568,7 @@ class _Parts:
                     item, f"risk scenario {scenario['name']!r}: control {key} isn't on the target; link it by hand"
                 )
                 continue
-            self.write(
+            ok, _ = self.write(
                 item,
                 self.ctx.target,
                 "post",
@@ -536,6 +577,42 @@ class _Parts:
                 f"link control {key} to risk scenario {scenario['name']!r}",
                 "a re-run tries it again",
             )
+            mitigated = mitigated or ok
+        return mitigated
+
+    def residual(self, item, target_id, rs_id, scenario, current, mitigated):
+        """Sets the source's residual values where they differ from the target's. The target keeps residual equal to
+        inherent on a scenario with no linked control, so those are reported instead."""
+        wanted = {
+            f"residual_risk_{f}": scenario[f"residual_{f}"]
+            for f in ("likelihood", "impact")
+            if scenario.get(f"residual_{f}") is not None
+        }
+        if all(v == current[k.rsplit("_", 1)[1]] for k, v in wanted.items()):
+            return
+        values = ", ".join(f"{k.rsplit('_', 1)[1]} {v}" for k, v in wanted.items())
+        label = f"risk scenario {scenario['name']!r}"
+        if not mitigated:
+            self.report(
+                item,
+                f"{label}: the source has residual {values}, but the scenario has no linked control, so the target "
+                f"keeps residual equal to inherent; link a control, then set residual by hand",
+            )
+            return
+        if all(1 <= v <= 5 for v in wanted.values()):
+            client, body = self.ctx.target, wanted
+        else:
+            # Internal API: the Integration API takes residual values 1 to 5 only, and the source has 0 (not set)
+            client, body = self.ctx.target_internal, {"data": {"type": "use_case_risk_scenarios", "attributes": wanted}}
+        self.write(
+            item,
+            client,
+            "patch",
+            f"{ENTITY}/{target_id}/risk_scenarios/{rs_id}",
+            body,
+            f"set residual {values} on {label}",
+            "a re-run tries it again",
+        )
 
     # --- control evidence ---
 
@@ -561,19 +638,25 @@ class _Parts:
             # A model-scoped control has a row per linked model; the use case's own row comes first
             if key not in by_key or (by_key[key][1].get("model_id") and not attrs.get("model_id")):
                 by_key[key] = (row["id"], attrs)
+        pack_keys = {attrs.get("policy_pack_key") for _, attrs in by_key.values()} - {None}
         for control in item["controls"]:
-            key = control["key"]
+            key = target_key = control["key"]
             if key not in by_key:
+                target_key = self.target_pack_control(key, pack_keys, by_key)
+            if target_key is None:
                 self.report(
                     item,
                     f"control {key} isn't on the use case on the target (controls reach a use case "
                     f"through a policy pack, a risk scenario or a trigger); add its evidence by hand",
                 )
                 continue
-            control_id, attrs = by_key[key]
+            control_id, attrs = by_key[target_key]
             compliances = {c.get("requirement_id"): c for c in attrs.get("compliances") or []}
             for ev in control["evidence"]:
-                compliance = compliances.get(ev["hash_key"])
+                requirement_id = self.target_requirement(
+                    key, target_key, attrs.get("policy_pack_key"), ev["hash_key"], compliances
+                )
+                compliance = compliances.get(requirement_id)
                 if compliance is None:
                     self.report(
                         item,
@@ -588,11 +671,77 @@ class _Parts:
                     self.ctx.target,
                     "post",
                     f"{ENTITY}/{target_id}/controls/{control_id}/evidences",
-                    {"control_requirement_id": ev["hash_key"], "data": ev["data"]},
-                    f"add evidence to control {key}",
+                    {"control_requirement_id": requirement_id, "data": ev["data"]},
+                    f"add evidence to control {target_key}",
                     "a re-run tries it again",
                     status_only=True,
                 )
+
+    def target_pack_control(self, control_key, pack_keys, by_key):
+        """The use case's control on the target for a source pack control whose ID differs there: the one control of the
+        same pack on the target with the same description and evidence requirements. A custom pack's controls can have
+        only generated IDs, which the target assigns anew when the kit copies the pack. None when there's no single
+        match."""
+        for pack_key in sorted(pack_keys):
+            source = next((c for c in self.pack_controls("source", pack_key) if _control_id(c) == control_key), None)
+            if source is None:
+                continue
+            matches = {
+                _control_id(c)
+                for c in self.pack_controls("target", pack_key)
+                if _control_id(c) in by_key and _control_text(c) == _control_text(source)
+            }
+            return matches.pop() if len(matches) == 1 else None
+        return None
+
+    def target_requirement(self, source_key, target_key, pack_key, source_id, compliances):
+        """The target's ID for a source evidence requirement of a control: the same ID if the target has it, else the
+        one requirement of the control on the target with the same label, question, description and evidence type. A
+        built-in control's requirements can have different IDs on each tenant. None when there's no single match."""
+        if source_id in compliances:
+            return source_id
+        source = next((r for r in self.requirements("source", pack_key, source_key) if r.get("key") == source_id), None)
+        if source is None:
+            return None
+        matches = {
+            r["key"]
+            for r in self.requirements("target", pack_key, target_key)
+            if r.get("key") in compliances and _requirement_text(r) == _requirement_text(source)
+        }
+        return matches.pop() if len(matches) == 1 else None
+
+    def requirements(self, side, pack_key, control_key):
+        """Every evidence requirement a control has had on one tenant, across its versions."""
+        if pack_key:
+            controls = [c for c in self.pack_controls(side, pack_key) if _control_id(c) == control_key]
+        else:
+            controls = [
+                v.get("attributes") or {} for v in self.base_versions(side, "policy_control_bases", control_key)
+            ]
+        return [r for c in controls for r in c.get("evidence_requirements") or []]
+
+    def pack_controls(self, side, pack_key):
+        """The controls of every version of a policy pack on one tenant."""
+        return [
+            c
+            for v in self.base_versions(side, "policy_pack_bases", pack_key)
+            for c in (v.get("attributes") or {}).get("controls") or []
+        ]
+
+    def base_versions(self, side, kind, base):
+        """The versions of a policy pack or control on one tenant, read once per run. Internal API: the Integration API
+        doesn't list the controls and requirements inside a policy pack."""
+        client = self.ctx.source_internal if side == "source" else self.ctx.target_internal
+
+        def read():
+            try:
+                return client.get_data(f"{kind}/{quote(base, safe='')}/versions") or []
+            except APIError as e:
+                # Read once per run: the evidence that needed it is then reported as having no match
+                load_log.debug(f"{ENTITY}: couldn't read the {side}'s {kind} {base} ({e})")
+                return []
+
+        return self.cached(f"{side} {kind} {base}", read)
 
     # --- domains ---
 
@@ -921,6 +1070,15 @@ def load(ctx):
             parts.run(item, target_id, answers_ok)
         except APIError as e:
             parts.report(item, f"stopped part way ({e}); a re-run completes what is missing")
+
+    new_names = set()
+    new_items = []
+    for item in items:
+        # Same rules as the loop below: tracked, already-named and repeated use cases aren't created
+        if not tracker.find(item["id"]) and item["name"] not in target_names and item["name"] not in new_names:
+            new_items.append(item)
+        new_names.add(item["name"])
+    _email_notice(new_items)
 
     paused = 0
     seen = set()

@@ -552,14 +552,14 @@ def test_dry_run_accepts_custom_fields_created_earlier_in_the_run(tmp_path):
 
 
 @pytest.mark.parametrize("value", [None, ""])
-def test_model_without_a_source_fails_before_any_write(tmp_path, caplog, value):
+def test_model_without_a_source_is_created_without_one(tmp_path, value):
     save_extract(tmp_path, "models", [item("m1", "Model A", source=value)])
     ctx = target_ctx(tmp_path)
-    with caplog.at_level(logging.ERROR, logger="kit.load"):
-        models.load(ctx)
-    assert ctx.target.posts == [] and ctx.target_internal.posts == []
-    assert ctx.summary.to_dict()["models"]["failed"] == 1
-    assert "model 'Model A' has no source on the source tenant; set one there, then re-extract" in caplog.text
+    models.load(ctx)
+    assert ctx.target_internal.posts == []
+    assert [b["source"] for _, b in model_posts(ctx)] == [None]
+    assert ctx.summary.to_dict()["models"]["created"] == 1
+    assert "sources" not in ctx.summary.to_dict()
 
 
 def test_tracked_source_missing_on_the_target_is_created_again(tmp_path, caplog):

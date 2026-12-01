@@ -8,7 +8,7 @@ KIT = Path(__file__).resolve().parent.parent
 def test_version_flag_prints_the_release_version():
     out = subprocess.run([sys.executable, "migrate.py", "--version"], cwd=KIT, capture_output=True, text=True)
     assert out.returncode == 0
-    assert out.stdout.strip() == "0.2.2"
+    assert out.stdout.strip() == "0.2.3"
 
 
 def test_changelog_top_entry_is_the_current_version():

@@ -42,8 +42,8 @@ Entities load in this order, because later ones refer to earlier ones. Each name
 | `vendor_answers`    | Questionnaire answers on custom vendors the kit created            |                                                                                                      |
 
 **Use cases** are copied with their owner and other stakeholders, custom field values, risk classification, policy
-packs, risk scenarios and their control links, control evidence, domains, model and vendor links, questionnaires and
-their answers, and workflow stage and step.
+packs, risk scenarios with their control links and residual values, control evidence, domains, model and vendor
+links, questionnaires and their answers, and workflow stage and step.
 
 **Risk type weighting** (Risk configuration, then "Scoring classifications" in the UI) is the one setting the kit
 changes on the target rather than adopting. Every active risk type on the target gets the source's weight, or 0 if the
@@ -86,8 +86,8 @@ members; the log lists how they differ from the source.
 - **Comments, tasks, reviews and audit history.**
 - **Files**: file answers and file evidence. The extract counts them; add them on the target by hand.
 - **Answers to user questions** (see above).
-- **Residual risk values.** The target works them out itself. Where a source residual value differs from the
-  inherent one, the load lists it for you to set by hand.
+- **Residual risk values on a risk scenario with no linked control.** The target keeps residual equal to inherent on
+  such a scenario, so the load lists each source residual that differs for you to set by hand.
 - **Approval status of models and vendors.** The extract warns about each one to set by hand.
 - **Triggers on v2 tenants.** Triggers are copied only when both tenants use Triggers & Actions v3. `check` shows
   each tenant's version.
@@ -238,6 +238,8 @@ Under the table, **Needs attention** lists items that need a fix by hand, and **
 
 - **Arrange invite emails with Credo AI.** See [Invite emails](#invite-emails). If the target may email
   invitations, a live load stops at users and loads nothing after them.
+- **Arrange notification emails.** Loading use cases emails their owners and stakeholders. See
+  [Notification emails](#notification-emails).
 - **Use a dedicated admin service user's key** for the target (see [API keys](#api-keys)).
 - **Plan to copy `data/` after each live run.** It is the kit's only record of what it created.
 
@@ -303,6 +305,24 @@ shows its state.
   kit creates gets an invitation. There is no way to pick which users are emailed.
 - **Vendor-portal users are always emailed** when created, whatever the setting, so the kit leaves them out unless you
   add `--allow-invites`. Otherwise, add them by hand.
+
+## Notification emails
+
+Credo AI emails people about changes the kit makes on the target, as it would if someone made them by hand. The kit
+can't turn these emails off. Most come from use cases:
+
+- **Use case created:** the owner of each new use case (for a team owner, every member).
+- **Stakeholder added:** each stakeholder the kit adds to a use case (for a team, every member), except the API key's
+  user.
+
+A load of a few use cases sends a few emails. A large one can send hundreds to one person, for example the owner of
+every use case, or the only member of a team that is a stakeholder on most of them. A mail provider may then
+rate-limit that inbox. When one owner or stakeholder would get 25 or more, the use case load warns and lists them.
+
+**Before the live run,** ask those people to turn off these email types, or choose a daily or weekly digest, in their
+own notification settings on the target. An admin can instead change them on the target's Notification defaults
+settings page, choosing to apply them to all users, but that replaces every user's own choices and can't be undone.
+Either way, set them back after the load if wanted.
 
 ## Roles of existing users
 
@@ -455,6 +475,7 @@ already there and should be left alone.
   lists it to move by hand. A use case already past that stage on the target is left where it is.
 - **Owner not on the target.** A use case or model whose owner isn't on the target is owned by the API key's user;
   Needs attention lists each one to change by hand.
+- **Model with no source.** A model with no source on the source tenant is created without one.
 - **Deleted users and users without an email** aren't extracted. Every other user the source lists is, subject to
   the email-domain filters.
 - **Team members missing from the users list** (such as hidden system accounts) are left out of the team, with a

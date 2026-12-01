@@ -430,6 +430,26 @@ def test_unmapped_owner_creates_without_owner_and_flags(tmp_path, caplog, owner)
     assert "'Chatbot'" in caplog.text and "API key's user" in caplog.text
 
 
+def test_many_emails_to_one_person_are_warned_about(tmp_path, caplog, monkeypatch):
+    monkeypatch.setattr(use_cases, "EMAIL_WARN_AT", 2)
+    team = {"team_name": "Reviewers", "role": "contributor"}
+    save_items(tmp_path, uc_item(stakeholders=[team]), uc_item("uc2", "Agent", stakeholders=[team]))
+    ctx = target_ctx(tmp_path, dry_run=True)
+    with caplog.at_level(logging.WARNING, logger="kit.load"):
+        use_cases.load(ctx)
+    assert "team Reviewers (2), user owner@example.com (2)" in caplog.text
+    assert "notification settings" in caplog.text
+
+
+def test_no_email_warning_below_the_threshold_or_for_use_cases_not_created(tmp_path, caplog, monkeypatch):
+    monkeypatch.setattr(use_cases, "EMAIL_WARN_AT", 2)
+    save_items(tmp_path, uc_item(), uc_item("uc2", "Agent"), uc_item("uc3", "Chatbot"))
+    ctx = target_ctx(tmp_path, existing=[{"id": "t1", "name": "Agent"}], dry_run=True)
+    with caplog.at_level(logging.WARNING, logger="kit.load"):
+        use_cases.load(ctx)
+    assert "notification settings" not in caplog.text
+
+
 def test_name_on_the_target_is_skipped_and_never_touched(tmp_path, caplog):
     save_items(tmp_path, uc_item())
     ctx = target_ctx(tmp_path, existing=[{"id": "t1", "name": "Chatbot"}])
@@ -900,15 +920,104 @@ def test_risk_types_map_through_the_tracker_first(tmp_path):
     assert dict(ctx.target.posts)["use_cases/new-1/risk_scenarios"]["risk_type_ids"] == ["trt1"]
 
 
-def test_residual_values_are_reported_not_sent(tmp_path):
-    save_items(tmp_path, uc_item(risk_scenarios=[scenario(likelihood=4, impact=4, residual=(2, 4))]))
-    ctx = target_ctx(tmp_path)
+def residual_patches(client):
+    return [(p, b) for p, b in client.patches if "/risk_scenarios/" in p]
+
+
+def test_residual_is_set_after_the_controls_are_linked(tmp_path):
+    save_items(tmp_path, uc_item(risk_scenarios=[scenario(likelihood=4, impact=4, residual=(2, 4), controls=["C1"])]))
+    ctx = target_ctx(tmp_path, integration={"policy_control_bases": [{"id": "C1"}]})
     use_cases.load(ctx)
     body = dict(ctx.target.posts)["use_cases/new-1/risk_scenarios"]
     assert not any(k.startswith("residual") for k in body)
-    assert ctx.target.patches == []
+    [(path, patch)] = residual_patches(ctx.target)
+    assert path.startswith("use_cases/new-1/risk_scenarios/")
+    assert patch == {"residual_risk_likelihood": 2, "residual_risk_impact": 4}
+    assert [p for p, _ in ctx.target.posts].index(f"{path}/controls") >= 0
+    assert residual_patches(ctx.target_internal) == []
+    assert ctx.summary.attention == []
+
+
+def test_residual_of_zero_goes_through_the_internal_api(tmp_path):
+    save_items(tmp_path, uc_item(risk_scenarios=[scenario(likelihood=3, impact=3, residual=(0, 0), controls=["C1"])]))
+    ctx = target_ctx(tmp_path, integration={"policy_control_bases": [{"id": "C1"}]})
+    use_cases.load(ctx)
+    assert residual_patches(ctx.target) == []
+    [(path, patch)] = residual_patches(ctx.target_internal)
+    assert path.startswith("use_cases/new-1/risk_scenarios/")
+    assert patch == {
+        "data": {
+            "type": "use_case_risk_scenarios",
+            "attributes": {"residual_risk_likelihood": 0, "residual_risk_impact": 0},
+        }
+    }
+
+
+def test_residual_on_a_scenario_without_controls_is_reported_not_sent(tmp_path):
+    save_items(tmp_path, uc_item(risk_scenarios=[scenario(likelihood=4, impact=4, residual=(2, 4))]))
+    ctx = target_ctx(tmp_path)
+    use_cases.load(ctx)
+    assert residual_patches(ctx.target) == [] and residual_patches(ctx.target_internal) == []
     [flag] = ctx.summary.attention
-    assert "residual likelihood 2 differs from inherent 4" in flag["message"]
+    assert "residual likelihood 2, impact 4" in flag["message"] and "no linked control" in flag["message"]
+
+
+def test_residual_equal_to_inherent_is_not_sent(tmp_path):
+    save_items(tmp_path, uc_item(risk_scenarios=[scenario(likelihood=4, impact=4, residual=(4, 4), controls=["C1"])]))
+    ctx = target_ctx(tmp_path, integration={"policy_control_bases": [{"id": "C1"}]})
+    use_cases.load(ctx)
+    assert residual_patches(ctx.target) == []
+    assert ctx.summary.attention == []
+
+
+def test_rerun_sets_only_residuals_that_differ_on_the_target(tmp_path):
+    save_items(
+        tmp_path,
+        uc_item(
+            risk_scenarios=[
+                scenario("Bias", catalog_id="cat1", likelihood=5, impact=4, residual=(4, 4), controls=["C1"]),
+                scenario("Leak", likelihood=4, impact=3, residual=(3, 3), controls=["C1"]),
+            ]
+        ),
+    )
+    ctx = rerun_ctx(tmp_path)
+    ctx.target.collections.update(
+        {
+            "risk_scenarios": [{"id": "cat1"}],
+            "policy_control_bases": [{"id": "C1"}],
+            "use_cases/new-1/risk_scenarios": [
+                {
+                    "id": "r1",
+                    "risk_scenario_id": "cat1",
+                    "name": "Bias",
+                    "control_keys": ["C1"],
+                    "residual_risk_likelihood": 4,
+                    "residual_risk_impact": 4,
+                },
+                {
+                    "id": "r2",
+                    "risk_scenario_id": None,
+                    "name": "Leak",
+                    "control_keys": ["C1"],
+                    "residual_risk_likelihood": 4,
+                    "residual_risk_impact": 3,
+                },
+            ],
+        }
+    )
+    use_cases.load(ctx)
+    assert residual_patches(ctx.target) == [
+        ("use_cases/new-1/risk_scenarios/r2", {"residual_risk_likelihood": 3, "residual_risk_impact": 3})
+    ]
+
+
+def test_dry_run_says_it_would_set_residual(tmp_path, caplog):
+    save_items(tmp_path, uc_item(risk_scenarios=[scenario(likelihood=4, impact=4, residual=(2, 4), controls=["C1"])]))
+    ctx = target_ctx(tmp_path, dry_run=True, integration={"policy_control_bases": [{"id": "C1"}]})
+    with caplog.at_level(logging.INFO, logger="kit.load"):
+        use_cases.load(ctx)
+    assert ctx.target.patches == []
+    assert "would set residual likelihood 2, impact 4 on risk scenario 'Leak'" in caplog.text
 
 
 def test_existing_scenarios_are_matched_by_catalog_id_and_name_and_only_missing_links_added(tmp_path):
@@ -979,6 +1088,147 @@ def test_control_evidence_skips_requirements_that_have_evidence(tmp_path, caplog
     ]
     assert "no evidence requirement h3" in caplog.text
     assert "three" not in caplog.text
+
+
+def requirement(key, question="Provide the audit plan", description="The audit plan", label="AUDIT_PLAN"):
+    return {
+        "key": key,
+        "question": question,
+        "description": description,
+        "evidence_type": "text",
+        "label": {"key": label},
+    }
+
+
+def evidence_ctx(tmp_path, source_bodies, target_bodies, pack_key=None, compliances=("t-req",)):
+    from tests.fakes import FakeTenant
+
+    save_items(
+        tmp_path, uc_item(controls=[{"key": "C1", "evidence": [{"hash_key": "s-req", "data": {"value": "plan"}}]}])
+    )
+    row = {
+        "id": "c1",
+        "attributes": {
+            "control_key": "C1",
+            "policy_pack_key": pack_key,
+            "model_id": None,
+            "compliances": [{"requirement_id": r, "evidence_ids": []} for r in compliances],
+        },
+    }
+    ctx = target_ctx(tmp_path, internal={"use_cases/new-1/controls": [row], **target_bodies})
+    ctx.source_internal = FakeTenant(source_bodies, dry_run=True)
+    return ctx
+
+
+def evidence_posts(ctx):
+    return [b for p, b in ctx.target.posts if p.endswith("/evidences")]
+
+
+def test_control_evidence_maps_a_requirement_with_a_new_key_by_its_text(tmp_path):
+    def versions(key):
+        return [{"attributes": {"version": 1, "evidence_requirements": [requirement(key)]}}]
+
+    ctx = evidence_ctx(
+        tmp_path,
+        {"policy_control_bases/C1/versions": versions("s-req")},
+        {"policy_control_bases/C1/versions": versions("t-req")},
+    )
+    use_cases.load(ctx)
+    assert evidence_posts(ctx) == [{"control_requirement_id": "t-req", "data": {"value": "plan"}}]
+    assert ctx.summary.attention == []
+
+
+def test_control_evidence_maps_a_pack_control_requirement_through_the_pack_versions(tmp_path):
+    def versions(key):
+        return [{"attributes": {"version": 2, "controls": [{"id": "C1", "evidence_requirements": [requirement(key)]}]}}]
+
+    ctx = evidence_ctx(
+        tmp_path,
+        {"policy_pack_bases/PACK/versions": versions("s-req")},
+        {"policy_pack_bases/PACK/versions": versions("t-req")},
+        pack_key="PACK",
+    )
+    use_cases.load(ctx)
+    assert evidence_posts(ctx) == [{"control_requirement_id": "t-req", "data": {"value": "plan"}}]
+
+
+def pack_control_ctx(tmp_path, target_controls):
+    from tests.fakes import FakeTenant
+
+    def control(cid, description="Keep decision logic documentation"):
+        return {"id": cid, "info": {"description": description}, "evidence_requirements": [requirement("P.C1.R1")]}
+
+    save_items(
+        tmp_path, uc_item(controls=[{"key": "s-c1", "evidence": [{"hash_key": "P.C1.R1", "data": {"value": "doc"}}]}])
+    )
+    rows = [
+        {
+            "id": f"row-{cid}",
+            "attributes": {
+                "control_key": cid,
+                "policy_pack_key": "PACK",
+                "model_id": None,
+                "compliances": [{"requirement_id": "P.C1.R1", "evidence_ids": []}],
+            },
+        }
+        for cid, _ in target_controls
+    ]
+    target_pack = [{"attributes": {"version": 1, "controls": [control(c, d) for c, d in target_controls]}}]
+    ctx = target_ctx(
+        tmp_path,
+        internal={"use_cases/new-1/controls": rows, "policy_pack_bases/PACK/versions": target_pack},
+    )
+    source_pack = [{"attributes": {"version": 1, "controls": [control("s-c1")]}}]
+    ctx.source_internal = FakeTenant({"policy_pack_bases/PACK/versions": source_pack}, dry_run=True)
+    return ctx
+
+
+def test_control_evidence_finds_a_pack_control_whose_id_differs_on_the_target(tmp_path):
+    ctx = pack_control_ctx(
+        tmp_path, [("t-c1", "Keep decision logic documentation"), ("t-c2", "Test for disparate impact")]
+    )
+    use_cases.load(ctx)
+    assert [(p, b) for p, b in ctx.target.posts if p.endswith("/evidences")] == [
+        ("use_cases/new-1/controls/row-t-c1/evidences", {"control_requirement_id": "P.C1.R1", "data": {"value": "doc"}})
+    ]
+    assert ctx.summary.attention == []
+
+
+def test_control_evidence_with_two_matching_pack_controls_is_reported(tmp_path):
+    ctx = pack_control_ctx(
+        tmp_path, [("t-c1", "Keep decision logic documentation"), ("t-c2", "Keep decision logic documentation")]
+    )
+    use_cases.load(ctx)
+    assert evidence_posts(ctx) == []
+    [flag] = ctx.summary.attention
+    assert "control s-c1 isn't on the use case on the target" in flag["message"]
+
+
+def test_control_evidence_with_no_single_text_match_is_reported(tmp_path):
+    source = [{"attributes": {"version": 1, "evidence_requirements": [requirement("s-req")]}}]
+    target = [
+        {
+            "attributes": {
+                "version": 1,
+                "evidence_requirements": [requirement("t-req", question="Something else")],
+            }
+        }
+    ]
+    ctx = evidence_ctx(
+        tmp_path, {"policy_control_bases/C1/versions": source}, {"policy_control_bases/C1/versions": target}
+    )
+    use_cases.load(ctx)
+    assert evidence_posts(ctx) == []
+    [flag] = ctx.summary.attention
+    assert "control C1 on the target has no evidence requirement s-req" in flag["message"]
+
+
+def test_control_evidence_reports_when_requirement_definitions_cant_be_read(tmp_path):
+    ctx = evidence_ctx(tmp_path, {}, {})
+    use_cases.load(ctx)
+    assert evidence_posts(ctx) == []
+    [flag] = ctx.summary.attention
+    assert "no evidence requirement s-req" in flag["message"]
 
 
 def test_failed_control_evidence_logs_the_status_only(tmp_path, caplog):
