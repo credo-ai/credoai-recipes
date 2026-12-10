@@ -23,8 +23,9 @@ before the first live run: every agent that has no cleared Use Case yet is
 blocked, and on a tenant where agents already exist, that is all of them.
 
 Exit codes: 0 all good, 1 the cycle ran but something failed (one agent's Use
-Case or block call was rejected), 2 it could not start (missing or wrong
-credentials, an unreachable host, no saved admin sign-in for --enforce).
+Case or block call was rejected) or an unexpected error stopped it (re-run with
+-v for the traceback), 2 it could not start (missing or wrong credentials, an
+unreachable host, no saved admin sign-in for --enforce).
 """
 
 from __future__ import annotations

@@ -268,8 +268,9 @@ account. The run then exits `2` saying so, before it changes anything. Run `--lo
 | `LOG_LEVEL`                  | `INFO`                 | Standard Python level                                                        |
 
 **Exit codes:** `0` all good · `1` the run completed but something failed (one agent's Use Case or
-block call was rejected — the rest still ran) · `2` it could not start (missing or wrong
-credentials, an unreachable host, no usable saved admin sign-in for `--enforce`).
+block call was rejected — the rest still ran), or an unexpected error stopped it (re-run with `-v`
+for the traceback) · `2` it could not start (missing or wrong credentials, an unreachable host, no
+usable saved admin sign-in for `--enforce`).
 
 ---
 
@@ -296,6 +297,14 @@ Agent 365 last modified: 2026-09-24T15:50:07.1408663Z
 
 Don't delete the `Agent 365 asset ID:` line from a Use Case's description: the next run won't
 recognise it and will create a second one.
+
+**The marker block is the one part of the description you can trust.** The text above it is the
+agent's own description, written by whoever built the agent, so the sync removes any line in it that
+looks like a marker, and reads the asset ID from the last marker in the description, where only this
+cookbook writes. An agent therefore can't claim another agent's ID, and so can't get that agent
+unblocked when its own Use Case clears. Someone with permission to edit Use Cases in Credo AI can
+still change the marker by hand, so with `--enforce` treat that permission as the one that decides
+who can unblock agents.
 
 ---
 

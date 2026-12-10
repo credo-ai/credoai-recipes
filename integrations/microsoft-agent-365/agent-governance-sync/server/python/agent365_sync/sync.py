@@ -22,6 +22,13 @@ marker block naming the Agent 365 asset ID and the agent's last-modified time:
 The first line is the match key. The second is change detection: if it equals
 what the catalog reports now, the agent is unchanged and no call is made.
 
+The agent's own description sits above this block and is written by whoever
+built the agent, so it is never trusted to carry a marker: lines shaped like one
+are stripped when the description is built, and the block is read from the end,
+where only this cookbook writes. Otherwise an agent could name another agent's
+asset ID in its description and have that agent unblocked when its own Use Case
+cleared.
+
 **Cleared** means the Use Case has finished the *last* stage of its workflow —
 the stage of type ``end``, at the step ``clear``. A Use Case at ``clear`` in an
 earlier stage has only finished that stage. Anything else, including a rejected
@@ -43,6 +50,11 @@ logger = logging.getLogger("agent365_sync.sync")
 
 _ASSET_ID_RE = re.compile(r"^Agent 365 asset ID: (\S+)\s*$", re.MULTILINE)
 _MODIFIED_RE = re.compile(r"^Agent 365 last modified: (\S+)\s*$", re.MULTILINE)
+# Anything that could be mistaken for a marker line, matched loosely on purpose:
+# agent-written text has no business starting a line this way.
+_MARKER_LINE_RE = re.compile(
+    r"\s*Agent 365 (?:asset ID|last modified)\s*:", re.IGNORECASE
+)
 _TAG_RE = re.compile(r"<[^>]+>")
 _SPACE_RE = re.compile(r"\s+")
 
@@ -164,13 +176,31 @@ def select_agents(
 
 
 def asset_id_of(description: str | None) -> str | None:
-    match = _ASSET_ID_RE.search(description or "")
-    return match.group(1) if match else None
+    """The asset ID in the marker block — the LAST match, not the first.
+
+    The agent's own description comes first and is written by whoever built the
+    agent, so it can contain a line shaped like the marker. ``build_description``
+    strips those, and the real marker block is always last, so reading the last
+    match keeps a Use Case from being claimed for another agent's ID — including
+    Use Cases written before the stripping existed.
+    """
+    matches = _ASSET_ID_RE.findall(description or "")
+    return matches[-1] if matches else None
 
 
 def modified_of(description: str | None) -> str | None:
-    match = _MODIFIED_RE.search(description or "")
-    return match.group(1) if match else None
+    matches = _MODIFIED_RE.findall(description or "")
+    return matches[-1] if matches else None
+
+
+def _without_marker_lines(text: str) -> str:
+    """Drop any line that looks like a marker line from agent-written text."""
+    kept = [line for line in text.splitlines() if not _MARKER_LINE_RE.match(line)]
+    return "\n".join(kept).strip()
+
+
+def _one_line(text: str | None) -> str:
+    return _SPACE_RE.sub(" ", text or "").strip()
 
 
 def _plain_text(text: str | None) -> str:
@@ -186,14 +216,17 @@ def build_description(pkg: dict) -> str:
     """The agent's own description, then facts a governance reviewer wants, then
     the marker block this cookbook matches on. Never empty: Copilot Studio and
     Foundry agents often have no description at all."""
-    body = _plain_text(pkg.get("longDescription")) or _plain_text(
-        pkg.get("shortDescription")
+    # The description is written by whoever built the agent, so it must not be
+    # able to forge the marker block that identifies which agent a Use Case is for.
+    body = _without_marker_lines(
+        _plain_text(pkg.get("longDescription"))
+        or _plain_text(pkg.get("shortDescription"))
     )
     lines = []
-    platform = (pkg.get("platform") or "").strip()
+    platform = _one_line(pkg.get("platform"))
     if platform and platform != "Not Available":
         lines.append(f"Built with: {platform}")
-    publisher = (pkg.get("publisher") or "").strip()
+    publisher = _one_line(pkg.get("publisher"))
     if publisher:
         lines.append(f"Publisher: {publisher}")
     lines.append(f"Agent 365 asset ID: {pkg['id']}")

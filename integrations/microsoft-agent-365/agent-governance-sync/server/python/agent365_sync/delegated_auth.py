@@ -63,24 +63,41 @@ class DelegatedAuth:
         if not self._cache_path.exists():
             return None
         try:
-            return json.loads(self._cache_path.read_text())
+            data = json.loads(self._cache_path.read_text())
         except (OSError, ValueError):
             return None
+        return data if isinstance(data, dict) else None
 
-    def _save(self, token_response: dict, username: str | None) -> dict:
+    def _save(
+        self,
+        token_response: dict,
+        username: str | None,
+        previous_refresh_token: str | None = None,
+    ) -> dict:
+        # Entra rotates refresh tokens — keep the newest one. A refresh response
+        # that omits it leaves the old one valid, so fall back to that.
+        refresh_token = token_response.get("refresh_token") or previous_refresh_token
+        if not token_response.get("access_token") or not refresh_token:
+            raise DelegatedAuthError(
+                "Entra's response had no access or refresh token. Check the app "
+                "registration allows public client flows (README Step 2, item 5)."
+            )
         cached = {
             "access_token": token_response["access_token"],
-            # Entra rotates refresh tokens — always keep the newest one.
-            "refresh_token": token_response["refresh_token"],
+            "refresh_token": refresh_token,
             "expires_at": time.time() + int(token_response.get("expires_in", 3600)),
             "username": username,
         }
         # This file is standing admin access to the Copilot catalog. Create it
-        # owner-only from the start rather than chmod-ing after the fact.
-        fd = os.open(self._cache_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        # owner-only from the start, and replace it atomically: Entra has already
+        # rotated the old refresh token away, so a write cut short halfway would
+        # leave no usable sign-in at all.
+        temp_path = self._cache_path.with_name(self._cache_path.name + ".tmp")
+        temp_path.unlink(missing_ok=True)
+        fd = os.open(temp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w") as handle:
             json.dump(cached, handle, indent=2)
-        os.chmod(self._cache_path, 0o600)
+        os.replace(temp_path, self._cache_path)
         return cached
 
     def signed_in_user(self) -> str | None:
@@ -91,12 +108,9 @@ class DelegatedAuth:
 
     def login_with_device_code(self, announce: Callable[[str], None] = print) -> str:
         """One-time interactive sign-in. Returns the signed-in username."""
-        response = httpx.post(
-            self._device_code_url,
-            data={"client_id": self._client_id, "scope": SCOPE},
-            timeout=REQUEST_TIMEOUT_SECONDS,
+        body = _post(
+            self._device_code_url, {"client_id": self._client_id, "scope": SCOPE}
         )
-        body = _json(response)
         if "error" in body:
             raise DelegatedAuthError(_describe(body))
         # "To sign in, use a web browser to open ... and enter the code ..."
@@ -106,16 +120,14 @@ class DelegatedAuth:
         deadline = time.time() + int(body.get("expires_in", 900))
         while time.time() < deadline:
             time.sleep(interval)
-            response = httpx.post(
+            result = _post(
                 self._token_url,
-                data={
+                {
                     "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
                     "client_id": self._client_id,
                     "device_code": body["device_code"],
                 },
-                timeout=REQUEST_TIMEOUT_SECONDS,
             )
-            result = _json(response)
             error = result.get("error")
             if error == "authorization_pending":
                 continue
@@ -136,31 +148,47 @@ class DelegatedAuth:
     def get_access_token(self) -> str:
         """A valid delegated access token, refreshing silently when needed."""
         cached = self._load()
-        if not cached:
+        if not cached or not cached.get("refresh_token"):
             raise DelegatedLoginRequired(
-                "No saved admin sign-in. Run `python main.py --login` once, "
+                "No usable saved admin sign-in. Run `python main.py --login` once, "
                 "as an account that can block agents in Agent 365."
             )
-        if cached["expires_at"] - EXPIRY_MARGIN_SECONDS > time.time():
+        expires_at = cached.get("expires_at")
+        if (
+            cached.get("access_token")
+            and isinstance(expires_at, int | float)
+            and expires_at - EXPIRY_MARGIN_SECONDS > time.time()
+        ):
             return cached["access_token"]
 
-        response = httpx.post(
+        body = _post(
             self._token_url,
-            data={
+            {
                 "grant_type": "refresh_token",
                 "client_id": self._client_id,
                 "refresh_token": cached["refresh_token"],
                 "scope": SCOPE,
             },
-            timeout=REQUEST_TIMEOUT_SECONDS,
         )
-        body = _json(response)
         if "error" in body:
             raise DelegatedLoginRequired(
                 f"The saved admin sign-in no longer works ({_describe(body)}). "
                 "Run `python main.py --login` again."
             )
-        return self._save(body, cached.get("username"))["access_token"]
+        return self._save(body, cached.get("username"), cached["refresh_token"])[
+            "access_token"
+        ]
+
+
+def _post(url: str, data: dict) -> dict:
+    """POST a form to an Entra endpoint and return its JSON body. A network
+    failure is a DelegatedAuthError, so the CLI reports it as "could not start"
+    instead of crashing."""
+    try:
+        response = httpx.post(url, data=data, timeout=REQUEST_TIMEOUT_SECONDS)
+    except httpx.RequestError as exc:
+        raise DelegatedAuthError(f"could not reach Microsoft Entra: {exc}") from exc
+    return _json(response)
 
 
 def _json(response: httpx.Response) -> dict:
@@ -190,7 +218,12 @@ def _username_from_id_token(id_token: str | None) -> str | None:
     # is nothing to gain from verifying its signature here.
     if not id_token:
         return None
-    payload = id_token.split(".")[1]
-    payload += "=" * (-len(payload) % 4)
-    claims = json.loads(base64.urlsafe_b64decode(payload))
+    try:
+        payload = id_token.split(".")[1]
+        payload += "=" * (-len(payload) % 4)
+        claims = json.loads(base64.urlsafe_b64decode(payload))
+    except (IndexError, ValueError):
+        return None
+    if not isinstance(claims, dict):
+        return None
     return claims.get("preferred_username") or claims.get("name")

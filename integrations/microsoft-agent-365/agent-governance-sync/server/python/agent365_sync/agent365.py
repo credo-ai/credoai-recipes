@@ -50,15 +50,38 @@ def _first_sentence(body: dict) -> str:
     return detail[0].split(" Trace ID:")[0].strip() if detail else ""
 
 
-def explain(status: int, body: str) -> str:
+def _retry_wait(response: httpx.Response, attempt: int) -> int:
+    """Seconds to wait before retrying. Retry-After is normally a number of
+    seconds, but the header may also be an HTTP date; fall back to a backoff
+    rather than failing the run over it."""
+    try:
+        wait = int(response.headers.get("Retry-After", ""))
+    except ValueError:
+        wait = 2 * attempt
+    return max(0, min(wait, _MAX_RETRY_WAIT_SECONDS))
+
+
+def explain(status: int, body: str, *, signed_in: bool = False) -> str:
     """Turn a Graph error into the likely cause. The raw bodies are terse — a
-    403 can arrive with an empty message — and each cause has a different fix."""
+    403 can arrive with an empty message — and each cause has a different fix.
+
+    ``signed_in`` is True for calls made as the signed-in admin (block and
+    unblock): a 403 there is about that account's role and the delegated
+    permission, not the app-only catalog permission."""
     lowered = body.lower()
     if status == 403 and "licensed for agent 365" in lowered:
         return (
             "this tenant has no Microsoft Agent 365 license. The catalog API "
             "refuses every call until one is assigned (Agent 365 or Microsoft "
             "365 E7)."
+        )
+    if status == 403 and signed_in:
+        return (
+            "access denied. The signed-in account needs the AI Administrator or "
+            "Global Administrator role, and the app registration needs the "
+            "*Delegated* permission CopilotPackages.ReadWrite.All with admin "
+            "consent (README Step 2, item 6). Sign in again with "
+            "`python main.py --login` after changing either."
         )
     if status == 403:
         return (
@@ -149,10 +172,7 @@ class Agent365Client:
                 raise Agent365Error(f"could not reach Microsoft Graph: {exc}") from exc
             if response.status_code not in _RETRY_STATUSES or attempt == _MAX_ATTEMPTS:
                 return response
-            wait = min(
-                int(response.headers.get("Retry-After", 2 * attempt)),
-                _MAX_RETRY_WAIT_SECONDS,
-            )
+            wait = _retry_wait(response, attempt)
             logger.warning(
                 "Graph returned %s; retrying in %ss (attempt %s/%s)",
                 response.status_code,
@@ -209,5 +229,5 @@ class Agent365Client:
         if response.status_code not in (200, 204):
             raise Agent365Error(
                 f"{action} failed ({response.status_code}): "
-                f"{explain(response.status_code, response.text)}"
+                f"{explain(response.status_code, response.text, signed_in=True)}"
             )
