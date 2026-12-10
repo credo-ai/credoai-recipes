@@ -29,6 +29,19 @@ python main.py --dry-run ; echo "exit=$?"          # expect exit=2 naming the ke
 Remove that line afterwards. With the placeholder values still in `.env`, a run must also exit `2`
 with a message naming what is missing or wrong — never a traceback.
 
+Then run the offline test suite. Fakes stand in for Microsoft and Credo AI, so it needs no
+credentials and no network:
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+All tests should pass. They cover which agents are in scope, Use Case naming, that an agent's own
+description cannot forge the asset ID a Use Case is matched on, when an agent counts as cleared (only
+`clear` in the last stage; any other or unknown step stays blocked), the Microsoft error, retry and
+throttling handling, and the saved admin sign-in.
+
 ---
 
 ## Step 2: Confirm Microsoft access, no Credo AI involved
