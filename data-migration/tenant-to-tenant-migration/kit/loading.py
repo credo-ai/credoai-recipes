@@ -261,17 +261,15 @@ def _listing(keys, shown=20):
 def remind_to_publish(ctx, entity, items, created_keys):
     """The kit creates drafts. Lists the new items that were published on the source.
 
-    An item whose latest source version is a draft over an earlier published one is listed separately: publishing
-    the copy would release the source's unpublished changes.
+    An item whose latest source version is a draft over an earlier published one counts as published, and is also
+    warned about: publishing the copy would release the source's unpublished changes.
     """
     if not created_keys:
         return
     created = set(created_keys)
     new = [i for i in items if i["key"] in created]
     draft_over = [i["key"] for i in new if i.get("draft") and i.get("published_on_source")]
-    published = [
-        i["key"] for i in new if i["key"] not in draft_over and i.get("published_on_source", not i.get("draft"))
-    ]
+    published = [i["key"] for i in new if i.get("published_on_source", not i.get("draft"))]
     if ctx.dry_run:
         message = (
             f"{entity}: {len(created)} new items would be created as drafts; {len(published)} of them were "
@@ -284,6 +282,8 @@ def remind_to_publish(ctx, entity, items, created_keys):
         )
     if published:
         message += _listing(published)
+    if draft_over:
+        message += f". Review {len(draft_over)} of them first (see the warning below)"
     log.info(message)
     if draft_over:
         are = "would be" if ctx.dry_run else "are"

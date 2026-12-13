@@ -413,7 +413,8 @@ def test_extract_all_writes_every_entity_file(in_tmp, monkeypatch, v3):
                 }
             ],
             "teams": [{"id": "t1", "attributes": {"name": "Governance", "description": "Gov team"}}],
-            "models": [{"id": "m1", "attributes": {"user_id": "u1"}}],
+            "models": [{"id": "m1", "attributes": {"user_id": "u1", "entity_id": "e-m1"}}],
+            "entities/e-m1/stakeholders": [{"id": "sh1", "attributes": {"role": "owner", "user_id": "u1"}}],
             "models/m1/custom_fields": [],
             "workflow_stages": [],
             "domains": [

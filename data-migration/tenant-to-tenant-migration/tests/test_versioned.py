@@ -292,7 +292,10 @@ def test_remind_to_publish_warns_about_drafts_over_published_versions(tmp_path, 
     ctx = make_ctx(tmp_path)
     with caplog.at_level(logging.INFO):
         remind_to_publish(ctx, "things", DRAFT_OVER, ["K1", "K2", "K3"])
-    assert "1 of 3 were published on the source; publish them on the target when ready: K2" in caplog.text
+    assert (
+        "2 of 3 were published on the source; publish them on the target when ready: K1, K2. Review 1 of them "
+        "first (see the warning below)"
+    ) in caplog.text
     [warning] = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
     assert warning == (
         "things: 1 new items are copies of the source's unpublished draft, which sits over an earlier "
@@ -304,11 +307,23 @@ def test_remind_to_publish_draft_over_published_dry_run_wording(tmp_path, caplog
     ctx = make_ctx(tmp_path, dry_run=True)
     with caplog.at_level(logging.INFO):
         remind_to_publish(ctx, "things", DRAFT_OVER, ["K1", "K2", "K3"])
-    assert "1 of them were published on the source and would need publishing on the target: K2" in caplog.text
+    assert (
+        "2 of them were published on the source and would need publishing on the target: K1, K2. Review 1 of "
+        "them first (see the warning below)"
+    ) in caplog.text
     assert (
         "things: 1 new items would be copies of the source's unpublished draft, which sits over an earlier "
         "published version; review them before publishing: K1"
     ) in caplog.text
+
+
+def test_remind_to_publish_counts_a_draft_over_a_published_version_as_published(tmp_path, caplog):
+    items = [{"key": k, "draft": True, "published_on_source": True} for k in ("K1", "K2")]
+    ctx = make_ctx(tmp_path)
+    with caplog.at_level(logging.INFO):
+        remind_to_publish(ctx, "things", items, ["K1", "K2"])
+    assert "2 of 2 were published on the source" in caplog.text
+    assert "0 of 2" not in caplog.text
 
 
 def test_remind_to_publish_draft_over_published_more_than_twenty(tmp_path, caplog):

@@ -41,8 +41,40 @@ def _names(values):
     return ", ".join(f["name"] for f in values)
 
 
+def _owner_email(ctx, model, entity_id, emails):
+    """The email of the model's owner: the user with the owner role among its entity stakeholders. A model's user_id
+    is who created it, which can differ. None (after a warning) if no user owns it."""
+    if not entity_id:
+        # Missing means the API shape changed; carrying on would drop every owner
+        raise APIError(f"{ENTITY}: {model['name']!r} has no entity_id on the application API")
+    rows = ctx.source_internal.get_data(f"entities/{entity_id}/stakeholders")
+    owners = [
+        (r.get("attributes") or {}).get("user_id")
+        for r in rows
+        if (r.get("attributes") or {}).get("role") == "owner" and (r.get("attributes") or {}).get("user_id")
+    ]
+    if not owners:
+        extract_log.warning(
+            f"{ENTITY}: {model['name']!r} has no user owner on the source (perhaps a team owns it); the API key's "
+            f"user will own it on the target, so set the owner there by hand"
+        )
+        return None
+    if len(owners) > 1:
+        extract_log.warning(
+            f"{ENTITY}: {model['name']!r} has more than one owner on the source; the kit copies the first. Add "
+            f"the others on the target by hand: {', '.join(emails.get(u) or u for u in owners[1:])}"
+        )
+    email = emails.get(owners[0])
+    if not email:
+        extract_log.warning(
+            f"{ENTITY}: {model['name']!r}: its owner isn't in the source's users list (perhaps a hidden system "
+            f"account); no owner email kept"
+        )
+    return email
+
+
 def extract(ctx):
-    items, built_in, owners, emails = [], 0, None, None
+    items, built_in, entities, emails = [], 0, None, None
     for model in ctx.source.get_all("models"):
         if not isinstance(model.get("custom"), bool):
             # Without the flag a built-in model can't be told apart; guessing could copy one
@@ -50,21 +82,16 @@ def extract(ctx):
         if not model["custom"]:
             built_in += 1
             continue
-        if owners is None:
-            # The owner is only on the internal API; kept for Phase 7 (owners are entity stakeholders)
-            owners = {
-                m["id"]: (m.get("attributes") or {}).get("user_id")
+        if entities is None:
+            # Owners are entity stakeholders, only on the internal API
+            entities = {
+                m["id"]: (m.get("attributes") or {}).get("entity_id")
                 for m in ctx.source_internal.get_all_cursor("models")
             }
             emails = {
                 u["id"]: (u.get("attributes") or {}).get("email") for u in ctx.source_internal.get_all_cursor("users")
             }
-        owner_email = emails.get(owners.get(model["id"]))
-        if not owner_email:
-            extract_log.warning(
-                f"{ENTITY}: {model['name']!r}: its owner isn't in the source's users list (perhaps "
-                f"a hidden system account); no owner email kept"
-            )
+        owner_email = _owner_email(ctx, model, entities.get(model["id"]), emails)
         if model.get("status") not in (None, "none"):
             extract_log.warning(
                 f"{ENTITY}: {model['name']!r} is {model['status']!r} on the source; the kit can't "

@@ -24,22 +24,34 @@ def integration_model(mid, name, custom=True, status="none", source="Example Sou
     }
 
 
+def stakeholder(row_id, user_id, role="owner", team_id=None):
+    return {"id": row_id, "attributes": {"role": role, "user_id": user_id, "team_id": team_id}}
+
+
 def cf_value(name, value):
     return {"id": f"cf-{name}", "attributes": {"name": name, "value": value}}
 
 
-def source_ctx(tmp_path, integration, owners=None, values=None, vendor_links=None, users=None):
+def source_ctx(tmp_path, integration, owners=None, values=None, vendor_links=None, users=None, creators=None):
+    """owners: {model ID: user ID, or a list of stakeholder rows}; the owner is an entity stakeholder. creators:
+    {model ID: user ID} for the model's user_id, which is who created it, not its owner."""
     collections = {"models": integration}
     for m in integration:
         collections[f"models/{m['id']}/vendors"] = [
             {"id": v, "name": f"Vendor {v}"} for v in (vendor_links or {}).get(m["id"], [])
         ]
     internal = {
-        "models": [{"id": m["id"], "attributes": {"user_id": (owners or {}).get(m["id"])}} for m in integration],
+        "models": [
+            {"id": m["id"], "attributes": {"entity_id": f"e-{m['id']}", "user_id": (creators or {}).get(m["id"])}}
+            for m in integration
+        ],
         "users": users if users is not None else [{"id": "u1", "attributes": {"email": "owner@example.com"}}],
     }
     for m in integration:
         internal[f"models/{m['id']}/custom_fields"] = (values or {}).get(m["id"], [])
+        owner = (owners or {}).get(m["id"])
+        rows = owner if isinstance(owner, list) else [stakeholder("sh", owner)] if owner else []
+        internal[f"entities/e-{m['id']}/stakeholders"] = rows
     return make_ctx(
         tmp_path,
         source=FakeTenant(collections, dry_run=True),
@@ -86,12 +98,47 @@ def test_extract_stops_when_custom_flag_is_missing(tmp_path, model):
         models.extract(ctx)
 
 
+def test_extract_takes_the_owner_stakeholder_not_the_creator(tmp_path):
+    users = [{"id": u, "attributes": {"email": f"{u}@example.com"}} for u in ("creator", "owner")]
+    ctx = source_ctx(
+        tmp_path, [integration_model("m1", "Model A")], owners={"m1": "owner"}, creators={"m1": "creator"}, users=users
+    )
+    models.extract(ctx)
+    assert load_extract(tmp_path, "models")[0]["owner_email"] == "owner@example.com"
+
+
+def test_extract_leaves_owner_empty_when_no_user_owns_the_model(tmp_path, caplog):
+    rows = [stakeholder("sh1", None, team_id="team1"), stakeholder("sh2", "u1", role="member")]
+    ctx = source_ctx(tmp_path, [integration_model("m1", "Model A")], owners={"m1": rows}, creators={"m1": "u1"})
+    with caplog.at_level(logging.WARNING, logger="kit.extract"):
+        models.extract(ctx)
+    assert load_extract(tmp_path, "models")[0]["owner_email"] is None
+    assert "no user owner" in caplog.text
+
+
+def test_extract_keeps_the_first_of_several_owners_and_names_the_others(tmp_path, caplog):
+    users = [{"id": u, "attributes": {"email": f"{u}@example.com"}} for u in ("u1", "u2")]
+    rows = [stakeholder("sh1", "u1"), stakeholder("sh2", "u2")]
+    ctx = source_ctx(tmp_path, [integration_model("m1", "Model A")], owners={"m1": rows}, users=users)
+    with caplog.at_level(logging.WARNING, logger="kit.extract"):
+        models.extract(ctx)
+    assert load_extract(tmp_path, "models")[0]["owner_email"] == "u1@example.com"
+    assert "u2@example.com" in caplog.text and "by hand" in caplog.text
+
+
 def test_extract_leaves_owner_empty_when_the_user_is_not_listed(tmp_path, caplog):
     ctx = source_ctx(tmp_path, [integration_model("m1", "Model A")], owners={"m1": "hidden"})
     with caplog.at_level(logging.WARNING, logger="kit.extract"):
         models.extract(ctx)
     assert load_extract(tmp_path, "models")[0]["owner_email"] is None
     assert "owner" in caplog.text
+
+
+def test_extract_stops_when_a_model_has_no_entity_id(tmp_path):
+    ctx = source_ctx(tmp_path, [integration_model("m1", "Model A")], owners={"m1": "u1"})
+    ctx.source_internal.collections["models"][0]["attributes"].pop("entity_id")
+    with pytest.raises(APIError, match="entity_id"):
+        models.extract(ctx)
 
 
 def test_extract_warns_about_status(tmp_path, caplog):

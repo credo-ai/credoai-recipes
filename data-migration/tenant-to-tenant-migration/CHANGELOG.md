@@ -2,6 +2,20 @@
 
 Versions follow [semantic versioning](https://semver.org). Each release lists what changed for someone running the kit.
 
+## 0.2.4 (2026-12-12)
+
+- Fixed: a trigger that fires on any answer to a text or date question failed on the live run with a 422
+  (`options Input should be a valid list`), because its condition has no answer options. The kit now sends an empty
+  option list, which the platform treats the same. The dry run didn't show this failure. Re-run `load triggers` to add
+  the triggers that failed, before you publish their questionnaire.
+- Fixed: a custom model's owner was taken from the user who created it, so a model whose owner had changed got the
+  wrong owner on the target. The kit now copies the owner shown on the model. A model owned only by a team, or by
+  more than one user, gets a warning in the extract. If you loaded models with an earlier version, compare their
+  owners with the source and change any that differ by hand.
+- The publish reminder at the end of a controls, policy packs or questionnaires load now counts an item whose latest
+  source version is a draft over a published version as published on the source. Before, it said, for example,
+  `0 of 2 were published on the source` although both were, with only the warning below it naming them.
+
 ## 0.2.3 (2026-12-01)
 
 - Use cases: the load now warns when one owner or stakeholder may be emailed 25 or more times, since Credo AI emails
