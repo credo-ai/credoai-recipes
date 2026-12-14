@@ -473,6 +473,26 @@ def test_load_warns_about_an_option_the_question_does_not_have_and_still_creates
     assert "'maybe'" in caplog.text
 
 
+def test_load_sends_an_empty_option_list_for_a_condition_with_no_options(tmp_path):
+    # An "any answer" condition (text or date question) has options null on the source; the Integration API wants a list
+    any_answer = {"type": "questionnaire_evidence", "data": {"options": None, "question_id": "q1", "section_id": "s1"}}
+    ctx = load_ctx(tmp_path, [titem("t1", conditions=[any_answer])])
+    triggers.load(ctx)
+    assert ctx.target.posts[0][1]["conditions"] == [cond(options=())]
+
+
+def test_a_condition_with_no_options_matches_a_target_trigger_with_an_empty_list(tmp_path):
+    any_answer = {"type": "questionnaire_evidence", "data": {"options": None, "question_id": "q1", "section_id": "s1"}}
+    ctx = load_ctx(
+        tmp_path,
+        [titem("t1", conditions=[any_answer])],
+        target_triggers=[target_trigger("T1", conditions=[cond(options=())])],
+    )
+    triggers.load(ctx)
+    assert ctx.target.posts == []
+    assert ctx.summary.to_dict()["triggers"]["matched"] == 1
+
+
 # References
 
 

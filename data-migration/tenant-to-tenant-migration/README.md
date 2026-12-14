@@ -475,6 +475,9 @@ already there and should be left alone.
   lists it to move by hand. A use case already past that stage on the target is left where it is.
 - **Owner not on the target.** A use case or model whose owner isn't on the target is owned by the API key's user;
   Needs attention lists each one to change by hand.
+- **Model owned by a team or by several users.** The kit copies one user owner per model. A model owned only by a
+  team is owned by the API key's user on the target, and a model with several owners gets the first; the extract
+  warns about each, to finish by hand.
 - **Model with no source.** A model with no source on the source tenant is created without one.
 - **Deleted users and users without an email** aren't extracted. Every other user the source lists is, subject to
   the email-domain filters.

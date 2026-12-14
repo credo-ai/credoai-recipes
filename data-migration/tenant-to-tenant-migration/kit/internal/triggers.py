@@ -441,7 +441,11 @@ class _References:
             if c.get("type") not in CONDITION_TYPES:
                 problems.append(f"{where}: the kit doesn't know condition type {c.get('type')!r}")
                 continue
-            d = c.get("data") or {}
+            d = dict(c.get("data") or {})
+            if d.get("options") is None:
+                # An "any answer" condition (text or date question) has no options; the Integration API rejects null
+                # but takes an empty list, which the platform treats the same
+                d["options"] = []
             problem = self._question(version, d.get("question_id"), d.get("section_id"), where)
             if problem:
                 problems.append(problem)
