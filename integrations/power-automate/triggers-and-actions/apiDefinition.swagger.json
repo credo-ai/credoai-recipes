@@ -1,0 +1,698 @@
+{
+    "swagger": "2.0",
+    "info": {
+        "title": "Credo AI Governance",
+        "description": "Run flows when governance state changes in Credo AI, and create entities in Credo AI from other systems.",
+        "version": "1.0.0"
+    },
+    "host": "api.credo.ai",
+    "basePath": "/api/v1/integration",
+    "schemes": [
+        "https"
+    ],
+    "consumes": [
+        "application/json"
+    ],
+    "produces": [
+        "application/json"
+    ],
+    "paths": {
+        "/webhooks": {
+            "x-ms-notification-content": {
+                "description": "Workflow event",
+                "schema": {
+                    "$ref": "#/definitions/WorkflowChangedEvent"
+                }
+            },
+            "post": {
+                "operationId": "OnEntityWorkflowChanged",
+                "summary": "When an entity's workflow changes",
+                "description": "Triggers when an entity's stage or step changes, or when a review's status changes, in Credo AI. Credo AI sends IDs only, so add Get entity after it for names and the current stage, step and status.",
+                "x-ms-trigger": "single",
+                "parameters": [
+                    {
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object",
+                            "required": [
+                                "url",
+                                "event_types",
+                                "description"
+                            ],
+                            "properties": {
+                                "description": {
+                                    "type": "string",
+                                    "default": "Power Automate: entity workflow changed",
+                                    "x-ms-visibility": "internal"
+                                },
+                                "url": {
+                                    "type": "string",
+                                    "x-ms-notification-url": true,
+                                    "x-ms-visibility": "internal"
+                                },
+                                "event_types": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "string"
+                                    },
+                                    "default": [
+                                        "entity_workflow_stage_updated",
+                                        "entity_workflow_step_updated",
+                                        "entity_review_status_updated"
+                                    ],
+                                    "x-ms-visibility": "internal"
+                                },
+                                "entity_types": {
+                                    "type": "array",
+                                    "title": "Entity types",
+                                    "description": "Leave empty to match every entity type.",
+                                    "items": {
+                                        "type": "string",
+                                        "x-ms-dynamic-values": {
+                                            "operationId": "ListEntityTypes",
+                                            "value-collection": "items",
+                                            "value-path": "name",
+                                            "value-title": "display_name"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    {
+                        "name": "stage_entity_type",
+                        "in": "query",
+                        "required": false,
+                        "type": "string",
+                        "x-ms-summary": "Entity type for stages",
+                        "description": "Pick an entity type to list its stages below. Listing only for now. Not applied to the webhook yet.",
+                        "x-ms-dynamic-values": {
+                            "operationId": "ListEntityTypes",
+                            "value-collection": "items",
+                            "value-path": "name",
+                            "value-title": "display_name"
+                        }
+                    },
+                    {
+                        "name": "stage_id",
+                        "in": "query",
+                        "required": false,
+                        "type": "string",
+                        "x-ms-summary": "Stage",
+                        "description": "Listing only for now. Not applied to the webhook yet. Leave empty for any stage.",
+                        "x-ms-dynamic-values": {
+                            "operationId": "ListWorkflowStages",
+                            "value-collection": "items",
+                            "value-path": "id",
+                            "value-title": "name",
+                            "parameters": {
+                                "entity_type": {
+                                    "parameter": "stage_entity_type"
+                                }
+                            }
+                        }
+                    },
+                    {
+                        "name": "statuses",
+                        "in": "query",
+                        "required": false,
+                        "type": "array",
+                        "collectionFormat": "csv",
+                        "x-ms-summary": "Statuses",
+                        "description": "Listing only for now. Not applied to the webhook yet. Leave empty for any status.",
+                        "items": {
+                            "type": "string",
+                            "enum": [
+                                "assessing",
+                                "reviewing_assessment",
+                                "collecting_evidence",
+                                "reviewing_evidence",
+                                "cleared",
+                                "rejected"
+                            ]
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Subscription created",
+                        "schema": {
+                            "$ref": "#/definitions/Webhook"
+                        },
+                        "headers": {
+                            "Location": {
+                                "description": "URL of the webhook, used to delete the subscription",
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "default": {
+                        "$ref": "#/responses/Error"
+                    }
+                }
+            }
+        },
+        "/webhooks/{id}": {
+            "delete": {
+                "operationId": "DeleteWebhook",
+                "summary": "Delete a webhook subscription",
+                "description": "Called by Power Automate when the flow is turned off or deleted.",
+                "x-ms-visibility": "internal",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "type": "string"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Deleted"
+                    },
+                    "204": {
+                        "description": "Deleted"
+                    },
+                    "default": {
+                        "$ref": "#/responses/Error"
+                    }
+                }
+            }
+        },
+        "/entity_types": {
+            "get": {
+                "operationId": "ListEntityTypes",
+                "summary": "List entity types",
+                "description": "Lists the entity types in your tenant. Feeds the Entity type dropdowns.",
+                "x-ms-visibility": "internal",
+                "parameters": [
+                    {
+                        "name": "page_limit",
+                        "in": "query",
+                        "required": false,
+                        "type": "integer"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "items": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "properties": {
+                                            "name": {
+                                                "type": "string"
+                                            },
+                                            "display_name": {
+                                                "type": "string"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "$ref": "#/responses/Error"
+                    }
+                }
+            }
+        },
+        "/entities": {
+            "post": {
+                "operationId": "CreateEntity",
+                "summary": "Create entity",
+                "description": "Creates an entity in Credo AI, such as a use case, model or agent.",
+                "parameters": [
+                    {
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object",
+                            "required": [
+                                "entity_type",
+                                "name"
+                            ],
+                            "properties": {
+                                "entity_type": {
+                                    "type": "string",
+                                    "title": "Entity type",
+                                    "description": "The kind of entity to create.",
+                                    "x-ms-dynamic-values": {
+                                        "operationId": "ListEntityTypes",
+                                        "value-collection": "items",
+                                        "value-path": "name",
+                                        "value-title": "display_name"
+                                    }
+                                },
+                                "name": {
+                                    "type": "string",
+                                    "title": "Name"
+                                },
+                                "description": {
+                                    "type": "string",
+                                    "title": "Description"
+                                },
+                                "custom_field_id": {
+                                    "type": "string",
+                                    "title": "Custom field",
+                                    "description": "Optional. A custom field of the chosen entity type.",
+                                    "x-ms-dynamic-list": {
+                                        "operationId": "ListCustomFields",
+                                        "itemsPath": "items",
+                                        "itemValuePath": "id",
+                                        "itemTitlePath": "name",
+                                        "parameters": {
+                                            "entity_type": {
+                                                "parameterReference": "body/entity_type"
+                                            }
+                                        }
+                                    }
+                                },
+                                "custom_field_value": {
+                                    "type": "object",
+                                    "title": "Custom field value",
+                                    "x-ms-dynamic-properties": {
+                                        "operationId": "GetCustomFieldValueSchema",
+                                        "parameters": {
+                                            "entity_type": {
+                                                "parameterReference": "body/entity_type"
+                                            },
+                                            "custom_field_id": {
+                                                "parameterReference": "body/custom_field_id"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/Entity"
+                        }
+                    },
+                    "default": {
+                        "$ref": "#/responses/Error"
+                    }
+                }
+            }
+        },
+        "/workflow_stages": {
+            "get": {
+                "operationId": "ListWorkflowStages",
+                "summary": "List workflow stages",
+                "description": "Lists workflow stages. Pass an entity type to get only that type's stages.",
+                "x-ms-visibility": "internal",
+                "parameters": [
+                    {
+                        "name": "entity_type",
+                        "in": "query",
+                        "required": false,
+                        "type": "string"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "items": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "properties": {
+                                            "id": {
+                                                "type": "string"
+                                            },
+                                            "name": {
+                                                "type": "string"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "$ref": "#/responses/Error"
+                    }
+                }
+            }
+        },
+        "/custom_fields": {
+            "get": {
+                "operationId": "ListCustomFields",
+                "summary": "List custom fields",
+                "description": "Lists custom fields. Pass an entity type to get only the fields that apply to it. Feeds the Custom fields dropdown.",
+                "x-ms-visibility": "internal",
+                "parameters": [
+                    {
+                        "name": "entity_type",
+                        "in": "query",
+                        "required": false,
+                        "type": "string"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "items": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "properties": {
+                                            "id": {
+                                                "type": "string"
+                                            },
+                                            "name": {
+                                                "type": "string"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "$ref": "#/responses/Error"
+                    }
+                }
+            }
+        },
+        "/custom_fields/value_schema": {
+            "get": {
+                "operationId": "GetCustomFieldValueSchema",
+                "summary": "Get custom field value schema",
+                "description": "Returns the input shape for one custom field: text, a list of options, or several options. Feeds the Value input.",
+                "x-ms-visibility": "internal",
+                "parameters": [
+                    {
+                        "name": "entity_type",
+                        "in": "query",
+                        "required": false,
+                        "type": "string"
+                    },
+                    {
+                        "name": "custom_field_id",
+                        "in": "query",
+                        "required": false,
+                        "type": "string"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object"
+                        }
+                    },
+                    "default": {
+                        "$ref": "#/responses/Error"
+                    }
+                }
+            }
+        },
+        "/entities/{entity_id}": {
+            "get": {
+                "operationId": "GetEntity",
+                "summary": "Get entity",
+                "description": "Gets one entity by ID: name, type, current stage and status. Works for every entity type (use case, model, vendor, agent, custom). Use it after a trigger to turn the entity ID into a name.",
+                "parameters": [
+                    {
+                        "name": "entity_id",
+                        "in": "path",
+                        "required": true,
+                        "type": "string",
+                        "x-ms-summary": "Entity ID",
+                        "description": "The entity ID from the trigger (Entity ID)."
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/Entity"
+                        }
+                    },
+                    "default": {
+                        "$ref": "#/responses/Error"
+                    }
+                }
+            }
+        },
+        "/workflow_stages/{workflow_stage_id}": {
+            "get": {
+                "operationId": "GetWorkflowStage",
+                "summary": "Get workflow stage",
+                "description": "Gets one workflow stage by ID. Use it after a trigger to turn the new or previous stage ID into a stage name.",
+                "parameters": [
+                    {
+                        "name": "workflow_stage_id",
+                        "in": "path",
+                        "required": true,
+                        "type": "string",
+                        "x-ms-summary": "Stage ID",
+                        "description": "A stage ID from the trigger (New stage ID or Previous stage ID)."
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/WorkflowStage"
+                        }
+                    },
+                    "default": {
+                        "$ref": "#/responses/Error"
+                    }
+                }
+            }
+        }
+    },
+    "definitions": {
+        "Webhook": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "title": "Webhook ID"
+                }
+            }
+        },
+        "Entity": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "title": "Entity ID"
+                },
+                "entity_type": {
+                    "type": "string",
+                    "title": "Entity type"
+                },
+                "name": {
+                    "type": "string",
+                    "title": "Name"
+                },
+                "description": {
+                    "type": "string",
+                    "title": "Description"
+                },
+                "workflow_stage_id": {
+                    "type": "string",
+                    "title": "Current stage ID"
+                },
+                "workflow_stage_step": {
+                    "type": "string",
+                    "title": "Current step"
+                },
+                "workflow_stage_step_status": {
+                    "type": "string",
+                    "title": "Current status"
+                },
+                "updated_at": {
+                    "type": "string",
+                    "title": "Updated at"
+                }
+            }
+        },
+        "WorkflowChangedEvent": {
+            "type": "object",
+            "properties": {
+                "type": {
+                    "type": "string",
+                    "title": "Event type",
+                    "description": "Which event fired: entity_workflow_stage_updated, entity_workflow_step_updated or entity_review_status_updated."
+                },
+                "time": {
+                    "type": "string",
+                    "title": "Time",
+                    "description": "When Credo AI built the delivery, not when the change happened."
+                },
+                "data": {
+                    "type": "object",
+                    "properties": {
+                        "entityId": {
+                            "type": "string",
+                            "title": "Entity ID"
+                        },
+                        "entityType": {
+                            "type": "string",
+                            "title": "Entity type"
+                        },
+                        "workflowStageId": {
+                            "type": "string",
+                            "title": "New stage ID",
+                            "description": "Stage events only."
+                        },
+                        "previousWorkflowStageId": {
+                            "type": "string",
+                            "title": "Previous stage ID",
+                            "description": "Stage events only."
+                        },
+                        "workflowStep": {
+                            "type": "string",
+                            "title": "New step",
+                            "description": "Step events only."
+                        },
+                        "previousWorkflowStep": {
+                            "type": "string",
+                            "title": "Previous step",
+                            "description": "Step events only."
+                        },
+                        "reviewId": {
+                            "type": "string",
+                            "title": "Review ID",
+                            "description": "Review events only."
+                        },
+                        "status": {
+                            "type": "string",
+                            "title": "Review status",
+                            "description": "Review events only."
+                        },
+                        "automated": {
+                            "type": "boolean",
+                            "title": "Automated",
+                            "description": "True when an automation made the change, not a person."
+                        },
+                        "user": {
+                            "type": "object",
+                            "title": "Actor",
+                            "description": "Missing on an automated change.",
+                            "properties": {
+                                "userId": {
+                                    "type": "string",
+                                    "title": "User ID"
+                                },
+                                "email": {
+                                    "type": "string",
+                                    "title": "Email"
+                                },
+                                "role": {
+                                    "type": "string",
+                                    "title": "Role"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "WorkflowStage": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "title": "Stage ID"
+                },
+                "name": {
+                    "type": "string",
+                    "title": "Stage name"
+                },
+                "description": {
+                    "type": "string",
+                    "title": "Description"
+                }
+            }
+        }
+    },
+    "responses": {
+        "Error": {
+            "description": "Error",
+            "schema": {
+                "type": "object",
+                "properties": {
+                    "error": {
+                        "type": "object",
+                        "title": "Error",
+                        "properties": {
+                            "code": {
+                                "type": "string",
+                                "title": "Error code"
+                            },
+                            "message": {
+                                "type": "string",
+                                "title": "Error message"
+                            },
+                            "correlation_id": {
+                                "type": "string",
+                                "title": "Correlation ID"
+                            },
+                            "validation_errors": {
+                                "type": "array",
+                                "title": "Validation errors",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "type": {
+                                            "type": "string",
+                                            "title": "Type"
+                                        },
+                                        "loc": {
+                                            "type": "array",
+                                            "title": "Field path",
+                                            "items": {
+                                                "type": "string"
+                                            }
+                                        },
+                                        "msg": {
+                                            "type": "string",
+                                            "title": "Problem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "securityDefinitions": {
+        "api_key": {
+            "type": "apiKey",
+            "in": "header",
+            "name": "X-API-Key"
+        }
+    },
+    "security": [
+        {
+            "api_key": []
+        }
+    ]
+}
