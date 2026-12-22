@@ -237,13 +237,6 @@ connector cannot provide on its own. Credo AI does not offer them today.
 | An endpoint that lists workflow step statuses           | The status list is read from your tenant instead of fixed here.                        |
 | Type-specific fields on the generic create route        | Create entity can set a model's Summary or a use case's Owner for every catalog type.  |
 
-Still to verify:
-
-- [ ] The **Value** input redraws when you pick a custom field ([TESTING.md](./TESTING.md) §1).
-- [ ] The subscription is deleted when a flow is turned off, and when it is deleted. Expected to fail until
-      the unsubscribe address lands ([TESTING.md](./TESTING.md) §3).
-- [ ] A full pass of [TESTING.md](./TESTING.md) against a tenant on the current version.
-
 ## Cleanup
 
 If a flow is turned off or deleted and its webhook is still listed, the webhook keeps sending events to a
