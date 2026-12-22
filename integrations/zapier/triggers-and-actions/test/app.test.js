@@ -12,7 +12,8 @@ const APP = 'https://acme.credo.example.test';
 const authData = {
   apiBaseUrl: BASE,
   tenant: 'acme',
-  apiKey: 'test-key',
+  // Fake value for the mocked API; nothing here reaches a real tenant.
+  apiKey: 'test-key', // pragma: allowlist secret
   appBaseUrl: APP,
 };
 const headers = { 'x-api-key': 'test-key', 'x-tenant': 'acme' };
