@@ -1,0 +1,20 @@
+{
+  "name": "credoai-zapier",
+  "version": "1.0.6",
+  "description": "Credo AI integration for Zapier: example triggers and actions",
+  "scripts": {
+    "test": "jest --testTimeout 10000"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "zapier-platform-core": "19.3.0"
+  },
+  "devDependencies": {
+    "jest": "^29.6.0",
+    "nock": "^13.5.0"
+  },
+  "private": true,
+  "main": "index.js"
+}

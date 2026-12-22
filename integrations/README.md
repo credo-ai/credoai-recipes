@@ -20,6 +20,7 @@ Each recipe is self-contained — clone, configure, and run.
 | [Databricks (Workspace Registry)](./databricks/mlflow-model-registry) | Model Registry Sync       | Cookbook (run your own server, inbound webhook)        | 🧪 Preview — legacy Workspace Model Registry only             |
 | [Databricks (Unity Catalog)](./databricks/unity-catalog-registry)     | Model Registry Sync       | Cookbook (run your own poller, no inbound webhook)     | 🧪 Preview — polling; Unity Catalog has no webhooks           |
 | [Microsoft Agent 365](./microsoft-agent-365/agent-governance-sync)    | Agent Governance Sync     | Cookbook (run your own scheduled job, no server)       | 🧪 Preview — block and unblock use Microsoft's beta Graph API |
+| [Zapier](./zapier/triggers-and-actions)                               | Triggers and Actions      | Zapier app (push it to your own Zapier account)        | 🧪 Preview — open platform items, see its README              |
 
 More systems and patterns are on the [request board](https://github.com/credo-ai/credoai-recipes/issues/new?template=integration_request.md) — see [Request an integration](#request-an-integration) below.
 

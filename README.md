@@ -14,16 +14,17 @@ reads them from the environment and says so up front.
 
 ## Integrations
 
-| Target System                                                                      | Integration Pattern       | Delivery Type                         | Status                                              |
-| ---------------------------------------------------------------------------------- | ------------------------- | ------------------------------------- | --------------------------------------------------- |
-| [JIRA](./integrations/jira/use-case-creation)                                      | Use Case Intake           | Cookbook (run your own server)        | ✅ Available                                        |
-| [ServiceNow](./integrations/servicenow/use-case-creation)                          | Use Case Intake           | Native Integration (no server)        | ✅ Available                                        |
-| [Splunk](./integrations/splunk/shadow-ai-event-ingestion)                          | Shadow AI Event Ingestion | Cookbook (run your own poller)        | 🧪 Preview — talks to a backend API directly        |
-| [AWS Bedrock](./integrations/aws-bedrock/ai-inventory-sync)                        | AI Inventory Sync         | Cookbook (run your own scheduled job) | ✅ Available                                        |
-| [Azure AI Foundry](./integrations/azure-ai-foundry/ai-governance-sync)             | AI Governance Sync        | Cookbook (run your own scheduled job) | ✅ Available                                        |
-| [Email](./integrations/email/governance-notifications)                             | Governance Notifications  | Cookbook (run your own server)        | ✅ Available                                        |
-| [Databricks (Workspace Registry)](./integrations/databricks/mlflow-model-registry) | Model Registry Sync       | Cookbook (run your own server)        | 🧪 Preview — legacy Workspace Model Registry only   |
-| [Databricks (Unity Catalog)](./integrations/databricks/unity-catalog-registry)     | Model Registry Sync       | Cookbook (run your own poller)        | 🧪 Preview — polling; Unity Catalog has no webhooks |
+| Target System                                                                      | Integration Pattern       | Delivery Type                            | Status                                              |
+| ---------------------------------------------------------------------------------- | ------------------------- | ---------------------------------------- | --------------------------------------------------- |
+| [JIRA](./integrations/jira/use-case-creation)                                      | Use Case Intake           | Cookbook (run your own server)           | ✅ Available                                        |
+| [ServiceNow](./integrations/servicenow/use-case-creation)                          | Use Case Intake           | Native Integration (no server)           | ✅ Available                                        |
+| [Splunk](./integrations/splunk/shadow-ai-event-ingestion)                          | Shadow AI Event Ingestion | Cookbook (run your own poller)           | 🧪 Preview — talks to a backend API directly        |
+| [AWS Bedrock](./integrations/aws-bedrock/ai-inventory-sync)                        | AI Inventory Sync         | Cookbook (run your own scheduled job)    | ✅ Available                                        |
+| [Azure AI Foundry](./integrations/azure-ai-foundry/ai-governance-sync)             | AI Governance Sync        | Cookbook (run your own scheduled job)    | ✅ Available                                        |
+| [Email](./integrations/email/governance-notifications)                             | Governance Notifications  | Cookbook (run your own server)           | ✅ Available                                        |
+| [Databricks (Workspace Registry)](./integrations/databricks/mlflow-model-registry) | Model Registry Sync       | Cookbook (run your own server)           | 🧪 Preview — legacy Workspace Model Registry only   |
+| [Databricks (Unity Catalog)](./integrations/databricks/unity-catalog-registry)     | Model Registry Sync       | Cookbook (run your own poller)           | 🧪 Preview — polling; Unity Catalog has no webhooks |
+| [Zapier](./integrations/zapier/triggers-and-actions)                               | Triggers and Actions      | Zapier app (push to your Zapier account) | 🧪 Preview — open platform items                    |
 
 See [integrations/README.md](./integrations/README.md) for the full quick start.
 
