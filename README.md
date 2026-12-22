@@ -24,6 +24,7 @@ reads them from the environment and says so up front.
 | [Email](./integrations/email/governance-notifications)                             | Governance Notifications  | Cookbook (run your own server)        | ✅ Available                                        |
 | [Databricks (Workspace Registry)](./integrations/databricks/mlflow-model-registry) | Model Registry Sync       | Cookbook (run your own server)        | 🧪 Preview — legacy Workspace Model Registry only   |
 | [Databricks (Unity Catalog)](./integrations/databricks/unity-catalog-registry)     | Model Registry Sync       | Cookbook (run your own poller)        | 🧪 Preview — polling; Unity Catalog has no webhooks |
+| [Power Automate](./integrations/power-automate/triggers-and-actions)               | Triggers and Actions      | Custom connector (no server)          | 🧪 Preview — open platform items                    |
 
 See [integrations/README.md](./integrations/README.md) for the full quick start.
 

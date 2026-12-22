@@ -1,0 +1,71 @@
+{
+  "properties": {
+    "connectionParameters": {
+      "api_key": {
+        "type": "securestring",
+        "uiDefinition": {
+          "displayName": "API key",
+          "description": "Your Credo AI API key.",
+          "tooltip": "Create it in the Credo AI app.",
+          "constraints": {
+            "tabIndex": 3,
+            "clearText": false,
+            "required": "true"
+          }
+        }
+      },
+      "tenant": {
+        "type": "string",
+        "uiDefinition": {
+          "displayName": "Tenant",
+          "description": "Your Credo AI tenant name.",
+          "constraints": {
+            "tabIndex": 2,
+            "clearText": true,
+            "required": "true"
+          }
+        }
+      },
+      "host": {
+        "type": "string",
+        "uiDefinition": {
+          "displayName": "API host and path",
+          "description": "Host and path of your Credo AI integration API, without https://. The path is required. For example your-host/api/v1/integration",
+          "constraints": {
+            "tabIndex": 1,
+            "clearText": true,
+            "required": "true"
+          }
+        }
+      }
+    },
+    "iconBrandColor": "#0B2A5B",
+    "capabilities": [],
+    "scriptOperations": [
+      "CreateEntity",
+      "GetCustomFieldValueSchema",
+      "OnEntityWorkflowChanged"
+    ],
+    "publisher": "Credo AI",
+    "stackOwner": "Credo AI",
+    "policyTemplateInstances": [
+      {
+        "templateId": "dynamichosturl",
+        "title": "Set the tenant API host",
+        "parameters": {
+          "x-ms-apimTemplateParameter.urlTemplate": "https://@connectionParameters('host')"
+        }
+      },
+      {
+        "templateId": "setheader",
+        "title": "Send the tenant header",
+        "parameters": {
+          "x-ms-apimTemplateParameter.name": "X-Tenant",
+          "x-ms-apimTemplateParameter.value": "@connectionParameters('tenant')",
+          "x-ms-apimTemplateParameter.existsAction": "override",
+          "x-ms-apimTemplate-policySection": "Request"
+        }
+      }
+    ]
+  }
+}
